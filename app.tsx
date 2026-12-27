@@ -5,12 +5,16 @@ import {
 } from '@get-bb/plugin-sdk/app'
 import type {rpcContract} from './server'
 
+// Явный обработчик не даёт сторонним файловым менеджерам повторно выбирать корень.
+const previewId = 'native-preview'
+
 type ExternalFile = {path: string, hostId: string}
 
 function ConfirmLink({file}: {file: ExternalFile}) {
   const navigate = useBbNavigate()
   return <button className="rounded border p-2 break-all text-left" onClick={() =>
     navigate.experimental_openFilePreview({
+      opener: previewId,
       target: {kind: 'host', hostId: file.hostId, path: file.path}, location: null
     })}>Открыть файл вне папок проекта — {file.path}</button>
 }
@@ -34,7 +38,7 @@ function OpenPath({environment}: ExperimentalThreadTabProps) {
       const target = result.kind === 'host'
         ? {kind: 'host' as const, hostId: result.hostId, path: result.path}
         : {kind: 'workspace' as const, environmentId, path: result.path}
-      if (!navigate.experimental_openFilePreview({target, location: null}))
+      if (!navigate.experimental_openFilePreview({target, location: null, opener: previewId}))
         setError('bb не принял запрос открытия')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -74,6 +78,7 @@ function FollowLinks({environment}: ExperimentalThreadHeaderRowProps) {
       if (!current.open || current.selectedKey !== selectedKey) return
       if (result.kind === 'confirm') return setPending({...result, key})
       navigate.experimental_openFilePreview({
+        opener: previewId,
         target: {kind: 'host', hostId: result.hostId, path: result.path},
         location: null
       })
@@ -84,6 +89,12 @@ function FollowLinks({environment}: ExperimentalThreadHeaderRowProps) {
 }
 
 export default definePluginApp(app => {
+  app.slots.fileOpener({
+    id: previewId,
+    title: 'Symlink Open',
+    extensions: [],
+    component: ({Original}) => <Original/>
+  })
   app.slots.experimental_threadHeaderRow({id: 'follow-links', component: FollowLinks})
   app.slots.experimental_tab({
     context: {kind: 'thread'}, availability: 'action', id: 'open-path',

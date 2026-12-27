@@ -12,6 +12,25 @@ const tab = {id: 'open-path', context: {kind: 'thread'}, availability: 'action'}
 type ExternalFile = {path: string, hostId: string, folder?: string}
 const message = (cause: unknown) => cause instanceof Error ? cause.message : String(cause)
 
+type TabDetail = ReturnType<typeof experimental_usePanelTabs>['tabs'][number]['detail']
+
+// bb передаёт пути штатных вкладок напрямую, а у файловых обработчиков
+// (включая File Manager) хранит путь и источник в параметрах вкладки.
+function filePathOf(detail: TabDetail | undefined, environmentId?: string) {
+  if (detail?.kind === 'file') return detail.path
+  if (detail?.kind !== 'plugin' || !detail.tab.id.startsWith('file-opener:') ||
+      detail.pluginId === 'symlink-open') return null
+  const params = detail.params
+  if (!params || typeof params !== 'object' || Array.isArray(params) ||
+      typeof params.path !== 'string') return null
+  const source = params.source
+  if (!source || typeof source !== 'object' || Array.isArray(source) ||
+      (source.kind !== 'workspace' && source.kind !== 'host')) return null
+  if (environmentId && source.environmentId && source.environmentId !== environmentId)
+    return null
+  return params.path
+}
+
 function useOpen() {
   const panel = experimental_useAppPanel()
   const navigate = useBbNavigate()
@@ -19,7 +38,7 @@ function useOpen() {
     const {path, hostId} = file
     // Если bb уже открыл этот путь в File Manager, повторный запрос может
     // просто выбрать ту же вкладку с ошибкой. Показываем цель в отдельной панели.
-    const existing = panel.getTabs().tabs.some(t => t.detail.kind === 'file' && t.detail.path === path)
+    const existing = panel.getTabs().tabs.some(t => filePathOf(t.detail) === path)
     const accepted = !existing && navigate.experimental_openFilePreview({
       opener: previewId, target: {kind: 'host', hostId, path}, location: null
     })
@@ -132,7 +151,7 @@ function FollowLinks({environment, threadId}: ExperimentalThreadHeaderRowProps) 
   const show = useOpen()
   const environmentId = environment?.id
   const detail = tabs.find(tab => tab.key === selectedKey)?.detail
-  const path = open && detail?.kind === 'file' ? detail.path : null
+  const path = open ? filePathOf(detail, environmentId) : null
   const [pending, setPending] = useState<ExternalFile | null>(null)
   const [error, setError] = useState('')
   const latest = useRef({rpc, panel, show})

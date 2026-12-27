@@ -68,9 +68,13 @@ test('Обычный клик, прямой путь, защита от повт
     experimental_threadHeaderRow: slot => { row = slot.component },
     experimental_tab: () => {}
   }})
-  async function select(path) {
+  async function select(path, source, pluginId = 'file-manager') {
     index = 0
-    state.tabs[0].detail.path = path
+    state.tabs[0].detail = source ? {
+      kind: 'plugin', pluginId,
+      tab: {id: 'file-opener:preview', context: {kind: 'thread'}, availability: 'action'},
+      params: {path, source}
+    } : {kind: 'file', path}
     row({environment: {id: 'env'}})
     await Promise.resolve()
   }
@@ -85,6 +89,21 @@ test('Обычный клик, прямой путь, защита от повт
   await select('data/file')
   assert.equal(requests.length, 2)
   assert.deepEqual(fallback[1].params, file)
+  // Формат вкладок, полученный в bb 0.52 при клике по ссылке в чате.
+  const source = {kind: 'workspace', environmentId: 'env', projectId: null, threadId: 'thread'}
+  accepted = true
+  await select('data/file', source)
+  assert.equal(requests.length, 3)
+  await select(file.path, {...source, kind: 'host'})
+  assert.equal(fallback.length, 2)
+  await select('regular')
+  await select(file.path, {...source, kind: 'host'})
+  assert.equal(fallback.length, 3)
+  await select('data/file', {...source, kind: 'thread-storage'})
+  await select('data/file', {...source, environmentId: 'other'})
+  await select('data/file', source, 'symlink-open')
+  assert.equal(requests.length, 3)
+  assert.equal(fallback.length, 3)
   for (const req of requests) {
     assert.equal(req.opener, opener.id)
     assert.deepEqual(req.target, {kind: 'host', ...file})

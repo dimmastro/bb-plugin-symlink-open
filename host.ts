@@ -1,11 +1,12 @@
 import {experimental_defineHostEntry} from '@get-bb/plugin-sdk'
 import {hostContract, resultSchema} from './contract'
-import {resolveFile} from './resolve.mjs'
+import {canonicalFolder, resolveFile} from './resolve.mjs'
 
 export default experimental_defineHostEntry({
   contract: hostContract,
   handlers: {
-    resolve_file: async ({path, root, external}) =>
-      resultSchema.parse(await resolveFile(path, {root, external}))
+    canonical_folder: ({path}) => canonicalFolder(path),
+    resolve_file: async ({path, ...options}) =>
+      resultSchema.nullable().parse(await resolveFile(path, options))
   }
 })

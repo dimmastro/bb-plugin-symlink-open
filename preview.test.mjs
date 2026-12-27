@@ -1,24 +1,65 @@
 // Проверяем собранный модуль с имитацией панели bb после bb plugin build.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
+import plugin from './dist/server.js'
+import host from './dist/host.js'
+import {mkdtemp, mkdir, writeFile, symlink, rm, realpath} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 
-test('При автоматическом и подтверждённом открытии выбирается встроенный просмотрщик', async () => {
+test('Доверие ограничено проектом и машиной, отзывается без удаления файлов', async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'bb-host-')))
+  t.after(() => rm(base, {recursive: true, force: true}))
+  const root = join(base, 'project'), data = join(base, 'data')
+  await mkdir(root)
+  await mkdir(data)
+  await writeFile(join(data, 'file'), '')
+  await symlink(data, join(root, 'link'), 'junction')
+  const kv = new Map()
+  let rpc
+  plugin({
+    storage: {kv},
+    hosts: {experimental_client: () => ({call: (method, input) => host.handlers[method](input)})},
+    sdk: {
+      environments: {get: async ({environmentId}) => ({
+        path: root, status: 'ready', additionalPaths: [],
+        hostId: environmentId === 'remote' ? 'other' : 'machine',
+        projectId: environmentId === 'second' ? 'elsewhere' : 'project'
+      })},
+      projects: {get: async () => ({sources: []})}
+    },
+    rpc: {register: (_, methods) => { rpc = methods }}
+  })
+  const file = {environmentId: 'first', path: 'link/file', automatic: true}
+  assert.equal((await rpc.resolve_path(file)).kind, 'confirm')
+  await rpc.folders({environmentId: 'first', add: data})
+  assert.equal((await rpc.resolve_path(file)).kind, 'host')
+  for (const environmentId of ['second', 'remote'])
+    assert.equal((await rpc.resolve_path({...file, environmentId})).kind, 'confirm')
+  await rpc.folders({environmentId: 'first', remove: data})
+  assert.equal((await rpc.resolve_path(file)).kind, 'confirm')
+})
+
+test('Обычный клик, прямой путь, защита от повторного открытия и резервная вкладка', async () => {
   const state = {open: true, selectedKey: 'tab', tabs: [
     {key: 'tab', detail: {kind: 'file', path: 'data/file'}}
   ]}
   const file = {path: '/external/file', hostId: 'machine'}
-  const requests = []
-  let kind = 'host', pending = null, opener, row
+  const requests = [], fallback = [], refs = []
+  let accepted = true, opener, row, index = 0
   const jsx = (type, props) => ({type, props})
   globalThis.__bbPluginRuntime = {
-    react: {useEffect: f => f(), useState: () => [pending, value => { pending = value }]},
+    react: {
+      useEffect: f => f(), useState: value => [value, () => {}],
+      useRef: initial => refs[index++] ??= {current: initial}
+    },
     jsxRuntime: {jsx, jsxs: jsx},
     pluginSdkApp: {
       definePluginApp: f => f,
       experimental_usePanelTabs: () => state,
-      experimental_useAppPanel: () => ({getTabs: () => state}),
-      useBbNavigate: () => ({experimental_openFilePreview: req => requests.push(req)}),
-      useRpc: () => ({call: async () => ({...file, kind})})
+      experimental_useAppPanel: () => ({getTabs: () => state, openTab: req => fallback.push(req)}),
+      useBbNavigate: () => ({experimental_openFilePreview: req => {requests.push(req); return accepted}}),
+      useRpc: () => ({call: async (_, input) => input.path === 'regular' ? null : {...file, kind: 'host'}})
     }
   }
   const {default: register} = await import('./dist/app.js')
@@ -27,17 +68,23 @@ test('При автоматическом и подтверждённом отк
     experimental_threadHeaderRow: slot => { row = slot.component },
     experimental_tab: () => {}
   }})
-  const props = {environment: {id: 'env'}}
-  row(props)
-  await Promise.resolve()
+  async function select(path) {
+    index = 0
+    state.tabs[0].detail.path = path
+    row({environment: {id: 'env'}})
+    await Promise.resolve()
+  }
+  await select('data/file')
+  await select(file.path)
   assert.equal(requests.length, 1)
-  kind = 'confirm'
-  row(props)
-  await Promise.resolve()
+  await select('regular')
+  await select(file.path)
   assert.equal(requests.length, 1)
-  const button = row(props)
-  button.type(button.props).props.onClick()
+  assert.deepEqual(fallback[0].params, file)
+  accepted = false
+  await select('data/file')
   assert.equal(requests.length, 2)
+  assert.deepEqual(fallback[1].params, file)
   for (const req of requests) {
     assert.equal(req.opener, opener.id)
     assert.deepEqual(req.target, {kind: 'host', ...file})

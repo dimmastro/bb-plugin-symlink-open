@@ -44,3 +44,27 @@ test('Пути и разрешённые папки определяются о�
     await assert.rejects(canonicalFolder('relative'))
   }
 })
+
+test('Цепочка ссылок на файл, выход из доверенной папки и замена цели', async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'bb-chain-')))
+  t.after(() => rm(base, {recursive: true, force: true}))
+  const root = join(base, 'project')
+  const shared = join(base, 'shared')
+  const other = join(base, 'other')
+  await mkdir(root)
+  for (const folder of [shared, other]) {
+    await mkdir(folder)
+    await writeFile(join(folder, 'report.csv'), 'name,value')
+  }
+  await symlink(shared, join(root, 'reports'), 'junction')
+  await symlink(join(root, 'reports', 'report.csv'), join(root, 'latest'), 'file')
+  const options = {root, trusted: [await canonicalFolder(shared)]}
+  assert.deepEqual(await resolveFile('latest', options), {kind: 'host', path: join(shared, 'report.csv')})
+  await rm(join(shared, 'report.csv'))
+  await symlink(join(other, 'report.csv'), join(shared, 'report.csv'), 'file')
+  assert.deepEqual(await resolveFile('latest', options), {
+    kind: 'confirm', path: join(other, 'report.csv'), folder: other
+  })
+  await symlink(join(root, 'loop'), join(root, 'loop'), 'file')
+  await assert.rejects(resolveFile('loop', options))
+})

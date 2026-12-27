@@ -1,17 +1,22 @@
 {
   "name": "bb-plugin-symlink-open",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "type": "module",
   "keywords": [
-    "bb-plugin"
+    "bb-plugin",
+    "symlinks",
+    "symbolic-links",
+    "file-preview",
+    "project-folders",
+    "file-manager"
   ],
   "engines": {
-    "bb": ">=0.52",
+    "bb": "~0.52.0",
     "bbPluginSdk": ">=0.6.255"
   },
   "bb": {
     "name": "Symlink Open",
-    "description": "Открывает реальные пути файлов проекта в штатном просмотрщике bb.",
+    "description": "Open files through symbolic links in bb, even when the destination is outside your project.",
     "branding": {
       "icon": "FileText"
     },
@@ -19,7 +24,13 @@
     "app": "./app.tsx",
     "host": "./host.ts"
   },
-  "bbMarketplace": {},
+  "bbMarketplace": {
+    "category": "file-viewers-and-editors",
+    "screenshots": [
+      "./screenshots/preview.png",
+      "./screenshots/confirm.png"
+    ]
+  },
   "dependencies": {
     "zod": "^4.6.5"
   },
@@ -30,6 +41,15 @@
     "typescript": "^5.7.0"
   },
   "scripts": {
-    "test": "node --test resolve.test.mjs"
-  }
+    "build": "bb plugin build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test resolve.test.mjs",
+    "test:built": "node --test preview.test.mjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dimmastro/bb-plugin-symlink-open.git"
+  },
+  "description": "Open files through symbolic links in bb, even when the destination is outside your project."
 }

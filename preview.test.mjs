@@ -112,3 +112,31 @@ test('Обычный клик, прямой путь, защита от повт
   const Original = () => null
   assert.equal(opener.component({Original}).type, Original)
 })
+
+test('Папка bb разрешается автоматически, замещённая папка исключается', async () => {
+  let rpc
+  const env = {path: '/project', status: 'ready', projectId: 'p', hostId: 'one',
+    additionalPaths: [{path: '/alternate', replaces: '/old'}]}
+  plugin({
+    storage: {kv: new Map()},
+    sdk: {
+      environments: {get: async () => env},
+      projects: {
+        get: async () => ({sources: [{id: 'elsewhere', hostId: 'two'}, {id: 'local', hostId: 'one'}]}),
+        sources: {experimental_folders: {list: async args => {
+          assert.deepEqual(args, {projectId: 'p', sourceId: 'local'})
+          return [{path: '/old'}, {path: '/shared'}]
+        }}}
+      }
+    },
+    hosts: {experimental_client: () => ({call: async (method, input, target) => {
+      assert.equal(method, 'resolve_file')
+      assert.deepEqual(target, {hostId: 'one'})
+      assert.deepEqual(input.external, ['/alternate', '/shared'])
+      return {kind: 'host', path: '/shared/report'}
+    }})},
+    rpc: {register: (_, methods) => { rpc = methods }}
+  })
+  assert.deepEqual(await rpc.resolve_path({environmentId: 'env', path: 'report', automatic: true}),
+    {kind: 'host', path: '/shared/report', hostId: 'one'})
+})
